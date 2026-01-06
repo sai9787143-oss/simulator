@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Lathe Operator Training 3D</title>
+    
+    <script type="module" src="https://ajax.googleapis.com/ajax/libs/model-viewer/3.4.0/model-viewer.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+    
+    <style>
+        :root {
+            --primary: #3b82f6;
+            --accent: #f59e0b;
+            --success: #10b981;
+            --danger: #ef4444;
+            --glass: rgba(15, 23, 42, 0.6);
+            --border: rgba(255, 255, 255, 0.1);
+        }
+
+        body { margin: 0; font-family: 'Inter', sans-serif; display: flex; height: 100vh; overflow: hidden; background-color: #0f172a; color: white; }
+        
+        #viewer-container { flex: 1; position: relative; background: radial-gradient(circle at center, #1e293b 0%, #0f172a 100%); }
+        model-viewer { width: 100%; height: 100%; cursor: crosshair; }
+
+        /* --- DEBUG PANEL --- */
+        #debug-output {
+            position: absolute; top: 20px; left: 20px; width: 300px;
+            background: rgba(0, 0, 0, 0.9); border: 1px solid #0f0; border-radius: 8px;
+            padding: 15px; font-family: monospace; font-size: 12px; z-index: 200;
+            display: none; pointer-events: none; color: #0f0;
+            box-shadow: 0 0 20px rgba(0, 255, 0, 0.2);
+        }
+        #debug-output strong { display: block; margin-bottom: 5px; color: white; font-size: 14px; }
+        .coord-box { background: #111; padding: 8px; border: 1px solid #333; margin-top: 5px; user-select: text; pointer-events: auto; }
+
+        /* --- 3D INFO PANEL --- */
+        #info-panel {
+            position: absolute; top: 60px; right: 40px; width: 300px;
+            background: rgba(15, 23, 42, 0.85); backdrop-filter: blur(20px);
+            border: 1px solid rgba(255, 255, 255, 0.1); border-left: 4px solid var(--primary);
+            border-radius: 12px; padding: 24px; display: none; z-index: 50;
+            transform-origin: top center; perspective: 1000px;
+            box-shadow: 0 20px 50px rgba(0,0,0,0.5);
+        }
+        #info-panel.open { display: block; animation: hologram-flip 0.5s cubic-bezier(0.23, 1, 0.32, 1) forwards; }
+        @keyframes hologram-flip {
+            0% { opacity: 0; transform: rotateX(-30deg) translateY(-20px) scale(0.9); }
+            100% { opacity: 1; transform: rotateX(0deg) translateY(0) scale(1); }
+        }
+        #info-title { margin: 0 0 10px 0; font-size: 18px; font-weight: 800; text-transform: uppercase; letter-spacing: 1px; color: white;}
+        #info-text { font-size: 14px; line-height: 1.6; color: #cbd5e1; margin-bottom: 0; border-top: 1px solid rgba(255,255,255,0.1); padding-top: 15px; }
+        .close-btn { position: absolute; top: 15px; right: 15px; background: transparent; border: none; color: rgba(255,255,255,0.4); cursor: pointer; font-size: 20px;}
+
+        /* --- SIDEBAR --- */
+        #sidebar { 
+            width: 380px; padding: 25px; background: var(--glass); backdrop-filter: blur(12px); 
+            border-left: 1px solid var(--border); display: flex; flex-direction: column; 
+            z-index: 10; box-shadow: -10px 0 30px rgba(0,0,0,0.5); overflow-y: auto;
+        }
+
+        h2 { margin: 0 0 5px 0; background: linear-gradient(90deg, #fff, #94a3b8); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+        .subtitle { color: #94a3b8; font-size: 13px; margin-bottom: 20px; }
+
+        .section-header {
+            font-size: 12px; font-weight: 800; color: #64748b; letter-spacing: 1px;
+            margin: 15px 0 10px 0; text-transform: uppercase; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 5px;
+        }
+
+        .step-card {
+            background: rgba(255, 255, 255, 0.03); border: 1px solid var(--border);
+            padding: 16px; margin-bottom: 12px; border-radius: 12px; cursor: pointer; transition: all 0.2s;
+        }
+        .step-card:hover { background: rgba(255, 255, 255, 0.08); transform: translateY(-2px); }
+        .step-card.active { background: rgba(59, 130, 246, 0.15); border-color: var(--primary); box-shadow: 0 0 20px rgba(59, 130, 246, 0.2); }
+        .step-number { font-size: 11px; font-weight: 800; color: var(--primary); letter-spacing: 1px; display: block; margin-bottom: 4px;}
+        .step-title { font-weight: 600; font-size: 15px; display: block; margin-bottom: 4px;}
+        .step-desc { margin: 0; color: #94a3b8; font-size: 13px; }
+
+        /* --- CONTROLS --- */
+        #bottom-controls {
+            position: absolute; bottom: 30px; left: 50%; transform: translateX(-50%);
+            z-index: 100; background: var(--glass); padding: 10px; border-radius: 50px;
+            border: 1px solid var(--border); backdrop-filter: blur(8px); display: flex; gap: 10px;
+        }
+        .action-btn {
+            background: var(--primary); color: white; border: none; padding: 12px 30px;
+            border-radius: 30px; font-weight: 700; cursor: pointer; font-size: 14px; 
+            transition: all 0.3s; box-shadow: 0 4px 15px rgba(59, 130, 246, 0.4); white-space: nowrap;
+        }
+        .action-btn:hover { transform: scale(1.05); }
+        .action-btn.stop { background: var(--danger); }
+        .action-btn.running { background: var(--success); }
+        .action-btn.secondary { background: rgba(255, 255, 255, 0.1); box-shadow: none; border: 1px solid rgba(255,255,255,0.2); }
+        .action-btn.debug { background: #333; border: 1px solid #0f0; color: #0f0; }
+
+        /* --- HOTSPOTS --- */
+        .hotspot {
+            display: block; width: 24px; height: 24px; border-radius: 50%;
+            border: 2px solid rgba(255,255,255,0.9); background-color: var(--accent);
+            cursor: pointer; position: relative; transition: all 0.3s;
+            box-shadow: 0 0 10px rgba(0,0,0,0.5);
+        }
+        .hotspot:hover { transform: scale(1.3); z-index: 100; background-color: #fff; }
+        
+        /* Blue Pulse (Default) */
+        .hotspot.pulse { background-color: var(--primary); animation: pulse-blue 2s infinite; border-color: #fff; }
+        @keyframes pulse-blue { 
+            0% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(59, 130, 246, 0.7); } 
+            70% { transform: scale(1); box-shadow: 0 0 0 15px rgba(59, 130, 246, 0); } 
+            100% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(59, 130, 246, 0); } 
+        }
+
+        /* Red Pulse (E-Stop Only) */
+        #hs-estop.pulse { background-color: var(--danger); animation: pulse-red 2s infinite; }
+        @keyframes pulse-red { 
+            0% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7); } 
+            70% { transform: scale(1); box-shadow: 0 0 0 15px rgba(239, 68, 68, 0); } 
+            100% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); } 
+        }
+
+        /* Green Pulse (Start Button) */
+        #hs-start.pulse { background-color: var(--success); animation: pulse-green 2s infinite; }
+        @keyframes pulse-green { 
+            0% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7); } 
+            70% { transform: scale(1); box-shadow: 0 0 0 15px rgba(16, 185, 129, 0); } 
+            100% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); } 
+        }
+
+        .annotation {
+            background: rgba(15, 23, 42, 0.9); color: white; padding: 6px 12px;
+            border-radius: 4px; position: absolute; top: -45px; left: 50%;
+            transform: translateX(-50%); font-size: 12px; pointer-events: none;
+            opacity: 0; transition: opacity 0.3s; width: max-content; font-weight: 600; border: 1px solid var(--border);
+        }
+        .hotspot:hover .annotation { opacity: 1; }
+
+        #progress-bar { position: fixed; top: 0; left: 0; height: 4px; background: var(--success); width: 0%; transition: width 0.5s; z-index: 200; }
+        #drop-zone { position: absolute; inset: 20px; z-index: 5; background: rgba(0,0,0,0.8); border: 2px dashed #555; display: flex; align-items: center; justify-content: center; opacity: 0; pointer-events: none; }
+        #drop-zone.show { opacity: 1; }
+
+        /* --- MOBILE MENU TOGGLE --- */
+        #mobile-menu-toggle {
+            display: none;
+            position: absolute;
+            bottom: 90px;
+            right: 20px;
+            z-index: 150;
+            background: var(--glass);
+            border: 1px solid var(--border);
+            color: white;
+            padding: 12px;
+            border-radius: 50%;
+            backdrop-filter: blur(10px);
+            box-shadow: 0 4px 15px rgba(0,0,0,0.5);
+            font-size: 20px;
+            cursor: pointer;
+        }
+
+        /* --- RESPONSIVE MEDIA QUERIES --- */
+        @media (max-width: 768px) {
+            body { flex-direction: column; }
+            #viewer-container { width: 100%; height: 100%; }
+
+            /* Sidebar becomes a bottom sheet */
+            #sidebar {
+                position: fixed; bottom: 0; left: 0; width: 100%; height: 50vh;
+                box-sizing: border-box; border-left: none; border-top: 1px solid var(--border);
+                transform: translateY(110%); transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+                border-radius: 20px 20px 0 0; box-shadow: 0 -10px 40px rgba(0,0,0,0.8);
+            }
+            #sidebar.mobile-visible { transform: translateY(0); }
+
+            #info-panel { top: 10px; right: 10px; left: 10px; width: auto; padding: 15px; }
+            
+            #bottom-controls { bottom: 20px; width: 90%; justify-content: center; flex-wrap: wrap; }
+            .action-btn { padding: 10px 20px; font-size: 12px; }
+
+            #mobile-menu-toggle { display: block; }
+        }
+    </style>
+</head>
+<body>
+
+    <div id="progress-bar"></div>
+
+    <div id="viewer-container">
+        <div id="drop-zone">📂 Drag & Drop 'industrial_lathe.glb' here</div>
+        
+        <button id="mobile-menu-toggle" onclick="toggleSidebar()">📜</button>
+
+        <div id="debug-output">
+            <strong>🔧 DEBUG: COORDINATE FINDER</strong>
+            <div>Click anywhere on the model to find coords.</div>
+            <div id="debug-coords" class="coord-box">Waiting for click...</div>
+            <div style="margin-top:5px; color:#888;">Copy these into data-position="..."</div>
+        </div>
+
+        <div id="info-panel">
+            <button class="close-btn" onclick="closePanel()">×</button>
+            <h3 id="info-title">Part Name</h3>
+            <p id="info-text">Description goes here.</p>
+        </div>
+
+        <model-viewer 
+            id="lathe-viewer" 
+            src="industrial_lathe.glb" 
+            camera-controls 
+            shadow-intensity="1.5"
+            ar
+            environment-image="neutral"
+            exposure="1"
+            animation-name="Run"
+            interpolation-decay="200"
+        >
+            <button class="hotspot" id="hs-start" slot="hotspot-start" data-position="44.78m 47.90m 82.78m" data-normal="-0.00m -0.00m 1.00m" style="background-color: var(--success);">
+                <div class="annotation" style="color: #d1fae5;">🟢 START BUTTON</div>
+            </button>
+            
+            <button class="hotspot" id="hs-estop" slot="hotspot-estop" data-position="53.44m 48.26m 82.78m" data-normal="-0.00m 0.00m 1.00m" style="background-color: var(--danger);">
+                <div class="annotation" style="color: #ffaaaa;">🔴 STOP</div>
+            </button>
+
+            <button class="hotspot" id="hs-adjust" slot="hotspot-test" data-position="97.17m 46.78m 69.86m" data-normal="0m 1m 0m"><div class="annotation">Adjusting Lever</div></button>
+            <button class="hotspot" id="hs-carriage" slot="hotspot-t" data-position="42.68m 1.84m 75.82m" data-normal="0m 0m 1m"><div class="annotation">Carriage</div></button>
+            <button class="hotspot" id="hs-toolpost" slot="hotspot-tet" data-position="16.88m 86.07m 38.89m" data-normal="0.39m 0m 0.92m"><div class="annotation">Tool Post</div></button>
+            <button class="hotspot" id="hs-chuck" slot="hotspot-ch" data-position="-67.84m 72.68m -4.26m" data-normal="1m 0m 0m"><div class="annotation">Chuck</div></button>
+            <button class="hotspot" id="hs-tail-lock" slot="hotspot-lock" data-position="113.37m 102.22m -35.74m" data-normal="-0.19m 0.39m 0.90m"><div class="annotation">Tailstock Lock</div></button>
+            <button class="hotspot" id="hs-cross-wheel" slot="hotspot-wheel2" data-position="16.84m 48.62m 91.51m" data-normal="0m 1m 0m"><div class="annotation">Cross Slide Wheel</div></button>
+            <button class="hotspot" id="hs-traverse-wheel" slot="hotspot-wheel" data-position="-9.25m 6.94m 91.76m" data-normal="0m 1m 0m"><div class="annotation">Traverse Wheel</div></button>
+            <button class="hotspot" id="hs-clutch" slot="hotspot-chuck" data-position="-115.60m 59.15m 60.20m" data-normal="-1m 0m 0m"><div class="annotation">Driving Clutch</div></button>
+            <button class="hotspot" id="hs-tailstock" slot="hotspot-tail" data-position="-161.77m 11.20m 72.72m" data-normal="1m 0m 0m"><div class="annotation">Tailstock</div></button>
+            <button class="hotspot" id="hs-handwheel" slot="hotspot-tool" data-position="178.71m 76.30m -3.95m" data-normal="0m 1m 0m"><div class="annotation">Hand Wheel</div></button>
+        </model-viewer>
+
+        <div id="bottom-controls">
+            <button class="action-btn secondary" onclick="resetView()"><span>↺ RESET</span></button>
+            <button class="action-btn" id="training-btn" onclick="toggleTrainingMode()"><span>▶ START TRAINING</span></button>
+        </div>
+    </div>
+
+    <div id="sidebar">
+        <h2>Lathe Training VR</h2>
+        <div class="subtitle">Complete Operations Cycle</div>
+
+        <div class="section-header">Phase 1: Startup & Setup</div>
+        <div class="step-card" onclick="runTutorialStep(1)"><span class="step-number">STEP 01</span><span class="step-title">Power On</span><p class="step-desc">Engage the Green Start Button.</p></div>
+        <div class="step-card" onclick="runTutorialStep(2)"><span class="step-number">STEP 02</span><span class="step-title">Workpiece Setup</span><p class="step-desc">Secure the material in Chuck.</p></div>
+        <div class="step-card" onclick="runTutorialStep(3)"><span class="step-number">STEP 03</span><span class="step-title">Support Alignment</span><p class="step-desc">Adjust Tailstock.</p></div>
+        <div class="step-card" onclick="runTutorialStep(4)"><span class="step-number">STEP 04</span><span class="step-title">Tool Setup</span><p class="step-desc">Angle the Tool Post.</p></div>
+
+        <div class="section-header">Phase 2: Shutdown</div>
+        <div class="step-card" onclick="runTutorialStep(5)"><span class="step-number">STEP 05</span><span class="step-title">Stop Spindle</span><p class="step-desc">Disengage the clutch.</p></div>
+        <div class="step-card" onclick="runTutorialStep(6)"><span class="step-number">STEP 06</span><span class="step-title">Retract Tool</span><p class="step-desc">Back away Cross Slide.</p></div>
+        <div class="step-card" onclick="runTutorialStep(7)"><span class="step-number">STEP 07</span><span class="step-title">Clear Carriage</span><p class="step-desc">Move Carriage to safe zone.</p></div>
+        <div class="step-card" onclick="runTutorialStep(8)"><span class="step-number">STEP 08</span><span class="step-title">Remove Part</span><p class="step-desc">Unclamp the Chuck.</p></div>
+    </div>
+
+    <script>
+        const viewer = document.getElementById('lathe-viewer');
+        const trainingBtn = document.getElementById('training-btn');
+        const infoPanel = document.getElementById('info-panel');
+        const infoTitle = document.getElementById('info-title');
+        const infoText = document.getElementById('info-text');
+        const progressBar = document.getElementById('progress-bar');
+        const debugPanel = document.getElementById('debug-output');
+        const debugCoords = document.getElementById('debug-coords');
+        
+        let autoTutorialRunning = false;
+        let debugMode = false;
+        let tutorialTimeouts = [];
+
+        // --- PART DATA ---
+        const partDescriptions = {
+            'Power On': 'Press the Green Start Button to energize the main motor. Ensure the Stop is not engaged before starting.',
+            'Workpiece Setup': 'Open the Chuck jaws using the key. Insert material firmly. Tighten all 3 jaws evenly.',
+            'Support Alignment': 'Slide the Tailstock forward until it touches the workpiece center. Lock the lever down.',
+            'Tool Setup': 'Select the correct cutting bit on the Tool Post. Ensure the angle is perpendicular to the work.',
+            'Stop Spindle': 'Disengage the Driving Clutch immediately to stop rotation.',
+            'Retract Tool': 'Turn the Cross Slide Wheel counter-clockwise to back the cutting tip away.',
+            'Clear Carriage': 'Use the Traverse Wheel to move the entire carriage to the right.',
+            'Remove Part': 'Once stopped, loosen the Chuck jaws to remove the workpiece.',
+            '🟢 START BUTTON': 'Powers up the main electrical system.',
+            'Adjusting Lever': 'Changes spindle speed or feed direction.',
+            'Carriage': 'Moves the entire cutting assembly left/right.',
+            'Tool Post': 'Holds the cutting bit (blade).',
+            'Chuck': 'The clamp that holds the rotating metal workpiece.',
+            'Tailstock Lock': 'Locks the tailstock in position.',
+            'Cross Slide Wheel': 'Moves the tool in/out (X-axis).',
+            'Traverse Wheel': 'Manually moves the carriage left/right.',
+            'Driving Clutch': 'Engages/Disengages the automatic feed.',
+            'Tailstock': 'Supports the free end of long workpieces.',
+            'Hand Wheel': 'Used for manual fine adjustments.',
+            'STOP': 'CRITICAL SAFETY: Cuts power immediately.'
+        };
+
+        // --- MOBILE MENU LOGIC ---
+        function toggleSidebar() {
+            const sidebar = document.getElementById('sidebar');
+            const btn = document.getElementById('mobile-menu-toggle');
+            sidebar.classList.toggle('mobile-visible');
+            if (sidebar.classList.contains('mobile-visible')) {
+                btn.innerHTML = "⬇️";
+            } else {
+                btn.innerHTML = "📜";
+            }
+        }
+
+        // --- AUTOMATED SEQUENCE LOGIC ---
+        function toggleTrainingMode() {
+            autoTutorialRunning ? stopTrainingSequence() : startTrainingSequence();
+        }
+
+        function startTrainingSequence() {
+            if(debugMode) toggleDebug(); 
+            autoTutorialRunning = true;
+            trainingBtn.innerHTML = "<span>⏹ STOP SEQUENCE</span>";
+            trainingBtn.classList.add('stop');
+            resetView(); 
+
+            const stepTime = 5000; 
+            const runTime = 6000;  
+
+            runTutorialStep(1); progressBar.style.width = "10%";
+            tutorialTimeouts.push(setTimeout(() => { runTutorialStep(2); progressBar.style.width = "20%"; }, stepTime));
+            tutorialTimeouts.push(setTimeout(() => { runTutorialStep(3); progressBar.style.width = "30%"; }, stepTime * 2));
+            tutorialTimeouts.push(setTimeout(() => { runTutorialStep(4); progressBar.style.width = "40%"; }, stepTime * 3));
+
+            tutorialTimeouts.push(setTimeout(() => {
+                closePanel();
+                document.querySelectorAll('.hotspot').forEach(h => h.classList.remove('pulse'));
+                document.querySelectorAll('.step-card').forEach(c => c.classList.remove('active'));
+                
+                viewer.play(); 
+                infoTitle.innerText = "MACHINE RUNNING";
+                infoText.innerText = "Spindle active. Performing cut...";
+                infoPanel.classList.add('open');
+                infoPanel.style.display = 'block';
+                progressBar.style.width = "50%";
+                
+            }, stepTime * 4));
+
+            tutorialTimeouts.push(setTimeout(() => {
+                viewer.pause(); 
+                runTutorialStep(5); progressBar.style.width = "60%"; 
+            }, stepTime * 4 + runTime));
+
+            tutorialTimeouts.push(setTimeout(() => { runTutorialStep(6); progressBar.style.width = "75%"; }, stepTime * 5 + runTime));
+            tutorialTimeouts.push(setTimeout(() => { runTutorialStep(7); progressBar.style.width = "85%"; }, stepTime * 6 + runTime));
+            tutorialTimeouts.push(setTimeout(() => { runTutorialStep(8); progressBar.style.width = "100%"; }, stepTime * 7 + runTime));
+
+            tutorialTimeouts.push(setTimeout(() => {
+                stopTrainingSequence();
+                trainingBtn.innerHTML = "<span>✅ SEQUENCE COMPLETE</span>";
+                trainingBtn.classList.add('running');
+                setTimeout(() => { trainingBtn.innerHTML = "<span>▶ START TRAINING</span>"; trainingBtn.classList.remove('running'); }, 3000);
+            }, stepTime * 8 + runTime));
+        }
+
+        function stopTrainingSequence() {
+            autoTutorialRunning = false;
+            tutorialTimeouts.forEach(id => clearTimeout(id));
+            tutorialTimeouts = [];
+            trainingBtn.innerHTML = "<span>▶ START TRAINING</span>";
+            trainingBtn.classList.remove('stop');
+            progressBar.style.width = "0%";
+            viewer.pause();
+            resetView();
+        }
+
+        // --- NAVIGATION & CLICKS ---
+        function runTutorialStep(stepNumber) {
+            // Close mobile menu if open
+            if(window.innerWidth <= 768) {
+                const sidebar = document.getElementById('sidebar');
+                if(sidebar.classList.contains('mobile-visible')) toggleSidebar();
+            }
+
+            closePanel();
+            document.querySelectorAll('.step-card').forEach(c => c.classList.remove('active'));
+            document.querySelectorAll('.hotspot').forEach(h => h.classList.remove('pulse'));
+            
+            const card = document.querySelectorAll('.step-card')[stepNumber - 1];
+            if(card) card.classList.add('active');
+
+            let target = '0m 0m 0m';
+            let hotspotId = '';
+            let titleText = '';
+
+            switch(stepNumber) {
+                case 1: target = '44.78m 47.90m 82.78m'; hotspotId = 'hs-start'; titleText = 'Power On'; break;
+                case 2: target = '-67.84m 72.68m -4.26m'; hotspotId = 'hs-chuck'; titleText = 'Workpiece Setup'; break;
+                case 3: target = '-161.77m 11.20m 72.72m'; hotspotId = 'hs-tailstock'; titleText = 'Support Alignment'; break;
+                case 4: target = '16.88m 86.07m 38.89m'; hotspotId = 'hs-toolpost'; titleText = 'Tool Setup'; break;
+                case 5: target = '-115.60m 59.15m 60.20m'; hotspotId = 'hs-clutch'; titleText = 'Stop Spindle'; break;
+                case 6: target = '16.84m 48.62m 91.51m'; hotspotId = 'hs-cross-wheel'; titleText = 'Retract Tool'; break;
+                case 7: target = '-9.25m 6.94m 91.76m'; hotspotId = 'hs-traverse-wheel'; titleText = 'Clear Carriage'; break;
+                case 8: target = '-67.84m 72.68m -4.26m'; hotspotId = 'hs-chuck'; titleText = 'Remove Part'; break;
+            }
+
+            if(viewer) {
+                viewer.cameraTarget = target;
+                viewer.cameraOrbit = "45deg 55deg 100m";
+                const activeHotspot = document.getElementById(hotspotId);
+                if(activeHotspot) activeHotspot.classList.add('pulse');
+                setTimeout(() => {
+                    infoTitle.innerText = titleText;
+                    infoText.innerText = partDescriptions[titleText];
+                    infoPanel.classList.remove('open');
+                    void infoPanel.offsetWidth;
+                    infoPanel.style.display = 'block';
+                    infoPanel.classList.add('open');
+                }, 100);
+            }
+        }
+
+        function resetView() {
+            if(viewer) {
+                viewer.cameraOrbit = "45deg 55deg auto"; viewer.cameraTarget = "auto";
+                closePanel();
+                document.querySelectorAll('.hotspot').forEach(h => h.classList.remove('pulse'));
+                document.querySelectorAll('.step-card').forEach(c => c.classList.remove('active'));
+            }
+        }
+        function closePanel() {
+            infoPanel.classList.remove('open');
+            setTimeout(() => { if(!infoPanel.classList.contains('open')) infoPanel.style.display = 'none'; }, 100);
+        }
+
+        // --- GLOBAL CLICK HANDLER ---
+        viewer.addEventListener('click', (event) => {
+            if(debugMode) {
+                const hit = viewer.positionAndNormalFromPoint(event.clientX, event.clientY);
+                if(hit) {
+                    const { position, normal } = hit;
+                    const posStr = `${position.x.toFixed(2)}m ${position.y.toFixed(2)}m ${position.z.toFixed(2)}m`;
+                    const normStr = `${normal.x.toFixed(2)}m ${normal.y.toFixed(2)}m ${normal.z.toFixed(2)}m`;
+                    debugCoords.innerHTML = `<span style="color:#fff">Pos:</span> ${posStr}<br><span style="color:#fff">Norm:</span> ${normStr}`;
+                }
+            } else {
+                if(event.target.tagName !== 'BUTTON') { 
+                    closePanel(); 
+                    if(!autoTutorialRunning) document.querySelectorAll('.hotspot').forEach(h => h.classList.remove('pulse')); 
+                }
+            }
+        });
+
+        // Hotspot Click Logic
+        document.querySelectorAll('.hotspot').forEach(hotspot => {
+            hotspot.addEventListener('click', (e) => {
+                if(autoTutorialRunning || debugMode) return;
+                e.stopPropagation();
+                document.querySelectorAll('.hotspot').forEach(h => h.classList.remove('pulse'));
+                hotspot.classList.add('pulse');
+                const name = hotspot.querySelector('.annotation').innerText;
+                infoTitle.innerText = name;
+                infoText.innerText = partDescriptions[name] || "Description unavailable.";
+                infoPanel.classList.remove('open'); void infoPanel.offsetWidth; 
+                infoPanel.style.display = 'block'; infoPanel.classList.add('open');
+                if(viewer) { viewer.cameraTarget = hotspot.dataset.position; viewer.cameraOrbit = "0deg 75deg 80m"; }
+            });
+        });
+
+        document.addEventListener('dragover', (e) => { e.preventDefault(); document.getElementById('drop-zone').classList.add('show'); });
+        document.addEventListener('drop', (e) => {
+            e.preventDefault(); document.getElementById('drop-zone').classList.remove('show');
+            const file = e.dataTransfer.files[0]; if (file) viewer.src = URL.createObjectURL(file);
+        });
+        viewer.addEventListener('load', () => { viewer.cameraOrbit = "45deg 55deg auto"; });
+    </script>
+</body>
+</html>
